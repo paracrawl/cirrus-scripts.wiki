@@ -6,6 +6,8 @@ Recommended reads:
 - https://docs.google.com/document/d/1YyjdWofZ65ib9qTnGiJ8n0Rvgm4PKRhwvnFYfXrSMRg/edit?usp=sharing
 - https://docs.google.com/presentation/d/1zRPEm2QM3MSrmE6894U-E4TAhFH1cEz_pbpH3895dqA/edit?usp=sharing
 
+## Installation and Configuration
+
 Please ignore "Compiling Software" section in README, instead follow these steps. The conda container that will be used, contains most of the software needed.
 
 Clone the repo (do not clone recursively), change to `lumi` branch and clone only needed submodules
@@ -28,4 +30,95 @@ Edit `config.d/10.lumi.sh` to set up working directories for processed data:
   - `SBATCH_MEM_PER_CPU`: only needed for `small` partition. Comment this line for `standard` partition.
   - `SLURM_LOGS`: directory to store the logs of all the jobs. THIS DIRECTORY NEEDS TO BE CREATED before running jobs, otherwise they will fail. Also note that this directory grows significantly in number of files, so make sure to clean it from time to time.
 
+To install the software that is not included in the container run:
+```
+cd env
+./setup.sh install paracrawl
+```
 
+## Configure translation
+To configure translation step with a Bergamot student, the following steps are required:
+- Create the language pair directory like `models/es-en`.
+- Download the student model files to `models/es-en/esen.student.tiny11` and create a symlink.
+- Create a symlink to `models/translate-bergamot`.
+```
+zaragoza2@uan01:~/proj_462000252/zaragoza/cirrus-scripts> ll models/es-en/
+total 8.0K
+drwxrws--- 2 zaragoza2 project_462000252 4.0K May 11 13:03 esen.student.tiny11
+lrwxrwxrwx 1 zaragoza2 project_462000252   19 May 11 13:14 model -> esen.student.tiny11
+lrwxrwxrwx 1 zaragoza2 project_462000252   84 May 11 13:00 translate.sh -> /users/zaragoza2/proj_462000252/zaragoza/cirrus-scripts/models/translate-bergamot.sh
+```
+Note that `translate-bergamot.sh` will look for `marian-decoder` config at `models/es-en/model/config.yml`. This is an optimized example for bergamot models:
+```
+quiet-translation: true
+relative-paths: true
+models:
+    - model.intgemm.alphas.bin
+vocabs:
+    - vocab.esen.spm
+    - vocab.esen.spm
+shortlist:
+    - lex.s2t.bin
+    - false
+
+beam-size: 1
+normalize: 1.0
+word-penalty: 0
+mini-batch: 16
+maxi-batch: 100
+maxi-batch-sort: src
+workspace: 256
+max-length: 300
+max-length-crop: true
+gemm-precision: int8shiftAlphaAll
+```
+`max-length-crop` is very important to avoid super long lines freezing Marian.
+
+Marian Bergamot CPU version is compiled and configured in `translate-bergamot.sh`, so there is no need to compile it.
+
+To use other types of translators, you will need to compile/install it by yourself and configure `translate.sh`.
+Take a look at translation template scripts in `models/` directory to have an idea of what is needed.
+Note the use of `foldfilter` wrapper to chop very long lines before translation and rejoin them at the output.
+
+
+## Sharding
+Sharding step can be used as it is, but for test runs with little amounts of data we do not need that level of parallelization and we need keep the number of files low.
+So we can configure it to create only 4 (2²) shards
+```diff
+diff --git a/02.giashard b/02.giashard
+index e367863..6c2a6f4 100755
+--- a/02.giashard
++++ b/02.giashard
+@@ -17,7 +17,7 @@ mkdir $SHARD_PATH.$$
+
+ cat "$BATCH_LIST" \
+ | awk "NR > $GROUP_START && NR <= $GROUP_END" \
+-| xargs giashard -d $SCRIPTS/domain-suffixes.txt -f text,url -b 1024 -n 8 -o $SHARD_PATH.$$
++| xargs giashard -d $SCRIPTS/domain-suffixes.txt -f text,url -b 1024 -n 2 -o $SHARD_PATH.$$
+
+ # Fix filenames
+ for BATCH in $SHARD_PATH.$$/*/*/; do
+diff --git a/02.giashard.sh b/02.giashard.sh
+index 99fd834..0ed3904 100755
+--- a/02.giashard.sh
++++ b/02.giashard.sh
+@@ -35,7 +35,7 @@ esac
+ export BATCHES_PER_TASK
+
+ export TASKS_PER_BATCH=1 # more than 1 is not supported by 02.giashard
+-export SHARDS_PER_TASK=16 # for 02.giamerge -> 1-16 * 16 = 256 shards
++export SHARDS_PER_TASK=1 # for 02.giamerge -> 1-16 * 16 = 256 shards
+
+ for language in $@; do
+        batch_list=$(make_batch_list $collection $language)
+@@ -62,7 +62,7 @@ for language in $@; do
+                        merge_job_id=$(schedule \
+                                -J merge-shard-${language}-${collection} \
+                                --dependency afterok:$shard_job_id \
+-                               -a 1-16 \
++                               -a 1-2 \
+                                --time 24:00:00 \
+                                --cpus-per-task 8 `#really just need 4, but 8 for more memory and better spread` \
+                                -e ${SLURM_LOGS}/02.merge-${language}-%A_%a.err \
+```
+**CAUTION**: the same number of shards for each language in a language pair that is going to be aligned, needs the same sharding configuration.
