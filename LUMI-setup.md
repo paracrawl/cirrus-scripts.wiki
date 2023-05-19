@@ -36,6 +36,7 @@ cd env
 ./setup.sh install paracrawl
 ```
 
+
 ## Configure translation
 To configure translation step with a Bergamot student, the following steps are required:
 - Create the language pair directory like `models/es-en`.
@@ -129,6 +130,9 @@ For each collection we need `$colection-{text,shards,batches}` directories.
 `-{shards,batches}` dirs need to be created manually, otherwise job scheduling will fail.
 The data that sharding will use as a starting point need to be located at `$collection-text` directory.
 For the test runs you can copy the data from `/scratch/project_462000252/zaragoza/data/*-text`.
+
+## Run the pipeline
+After all the configuration, all the steps can be followed as the README explains.
 
 ## General recommendations
 Each processing step follows the scheme "run process writing to output file with a temporary suffix" then remove the suffix to mark it as finished.
