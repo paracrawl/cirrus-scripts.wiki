@@ -36,6 +36,17 @@ cd env
 ./setup.sh install paracrawl
 ```
 
+### Container creation
+For users without access to the project, the bitextor container mentioned above is not available but can be created with this configuration file for the LUMI conda container wrapper:
+```yaml
+channels:
+  - conda-forge
+  - bitextor
+  - dmnapolitano
+  - esarrias
+dependencies:
+  - bitextor=8.1
+```
 
 ## Configure translation
 To configure translation step with a Bergamot student, the following steps are required:
